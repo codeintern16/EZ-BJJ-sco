@@ -1,0 +1,75 @@
+@import 'tailwindcss';
+
+/* 橫放的手機 */
+@custom-variant short (@media (max-height: 500px));
+
+@theme {
+  --color-mat: #0b0c0e;
+  --color-panel: #17191d;
+  --color-line: #33373f;
+  --color-ink: #0b0c0e;
+  --color-soft: #b4bac4;
+  --color-gi-blue: #1449c9;
+  --color-gi-white: #f7f7f5;
+  --color-gold: #ffc933;
+  --color-foul: #c81e1e;
+  --font-sans: 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', system-ui, sans-serif;
+  --font-digits: 'Barlow Condensed', 'Arial Narrow', sans-serif;
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+    background: var(--color-mat);
+    color: #fff;
+  }
+  button {
+    touch-action: manipulation;
+  }
+  :focus-visible {
+    outline: 3px solid var(--color-gold);
+    outline-offset: 2px;
+    box-shadow: 0 0 0 2px var(--color-ink);
+  }
+}
+
+@utility digits {
+  font-family: var(--font-digits);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 0.85;
+}
+
+@utility btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.75rem;
+  padding: 0.5rem 1rem;
+  border-radius: 0.375rem;
+  border: 1px solid var(--color-line);
+  background: var(--color-panel);
+  font-weight: 700;
+  cursor: pointer;
+  &:hover {
+    border-color: var(--color-soft);
+  }
+  &:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+}
+
+@utility btn-gold {
+  background: var(--color-gold);
+  border-color: var(--color-gold);
+  color: var(--color-ink);
+}
+
+@utility field {
+  min-height: 2.75rem;
+  border-radius: 0.375rem;
+  border: 1px solid var(--color-soft);
+  background: var(--color-mat);
+  padding: 0.25rem 0.75rem;
+}
