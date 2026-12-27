@@ -12,6 +12,13 @@ npm run build     # 型別檢查，並產生可部署的 dist/
 npm run preview   # 預覽 dist/，http://localhost:4173
 ```
 
+## 部署
+
+正式網址：<https://codeintern16.github.io/EZ-BJJ-sco/>
+
+每次推送到 `main`，GitHub Actions 會執行測試與 build，全部通過才更新網站。
+設定在 repo 根目錄的 `.github/workflows/deploy.yml`。
+
 ## 檔案結構
 
 ```text
