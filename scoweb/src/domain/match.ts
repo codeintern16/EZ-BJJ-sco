@@ -14,13 +14,14 @@ export const SCORE_RULES = {
 } as const
 
 export type PointKind = keyof typeof SCORE_RULES
-export type ScoreKind = PointKind | 'advantage' | 'penalty'
+export type ScoreKind = PointKind | 'advantage' | 'penalty' | 'disqualification'
 export const POINT_KINDS = Object.keys(SCORE_RULES) as PointKind[]
-export const SCORE_KINDS: readonly ScoreKind[] = [...POINT_KINDS, 'advantage', 'penalty']
+export const SCORE_KINDS: readonly ScoreKind[] = [...POINT_KINDS, 'advantage', 'penalty', 'disqualification']
 
 export function scoreLabel(kind: ScoreKind): string {
   if (kind === 'advantage') return '優勢 +1'
   if (kind === 'penalty') return '犯規 1 次'
+  if (kind === 'disqualification') return '取消資格（DQ）'
   return `${SCORE_RULES[kind].label} +${SCORE_RULES[kind].points}`
 }
 
@@ -82,14 +83,16 @@ export interface Totals {
   points: number
   advantages: number
   penalties: number
+  disqualified: boolean
 }
 
 export function totals(log: readonly LogEntry[], side: Side): Totals {
-  const result: Totals = { points: 0, advantages: 0, penalties: 0 }
+  const result: Totals = { points: 0, advantages: 0, penalties: 0, disqualified: false }
   for (const entry of log) {
     if (entry.type !== 'score' || entry.undone || entry.side !== side) continue
     if (entry.kind === 'advantage') result.advantages += 1
     else if (entry.kind === 'penalty') result.penalties += 1
+    else if (entry.kind === 'disqualification') result.disqualified = true
     else result.points += SCORE_RULES[entry.kind].points
   }
   return result
@@ -115,6 +118,11 @@ export function reduceMatch(match: Match, action: MatchAction, now: Now): Match 
   const { timer } = match
   switch (action.type) {
     case 'score':
+      if (action.kind === 'disqualification') {
+        if (totals(match.log, action.side).disqualified) return match
+        // 取消資格即停止比賽，先停錶再記錄
+        match = reduceMatch(match, { type: 'pause' }, now)
+      }
       return append(match, now, { type: 'score', side: action.side, kind: action.kind, undone: false })
 
     case 'undo': {

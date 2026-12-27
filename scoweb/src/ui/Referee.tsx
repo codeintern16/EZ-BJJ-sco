@@ -60,56 +60,66 @@ function ConfirmBar(props: { text: string; action: string; onConfirm: () => void
   )
 }
 
+const isDuration = (ms: number) => ms >= MIN_DURATION_MS && ms <= MAX_DURATION_MS
+
 function DurationForm({ durationMs, onApply }: { durationMs: number; onApply: (ms: number) => void }) {
-  const total = Math.round(durationMs / 1000)
-  const [minutes, setMinutes] = useState(String(Math.floor(total / 60)))
-  const [seconds, setSeconds] = useState(String(total % 60))
-  const ms = (Number(minutes) * 60 + Number(seconds)) * 1000
+  const split = (ms: number) => ({
+    minutes: String(Math.floor(ms / 60_000)),
+    seconds: String(Math.round(ms / 1000) % 60).padStart(2, '0'),
+  })
+  const [draft, setDraft] = useState(() => split(durationMs))
+  const typed = (Number(draft.minutes) * 60 + Number(draft.seconds)) * 1000
   const valid =
-    /^\d{1,2}$/.test(minutes) &&
-    /^\d{1,2}$/.test(seconds) &&
-    Number(seconds) < 60 &&
-    ms >= MIN_DURATION_MS &&
-    ms <= MAX_DURATION_MS
+    /^\d{1,2}$/.test(draft.minutes) &&
+    /^\d{1,2}$/.test(draft.seconds) &&
+    Number(draft.seconds) < 60 &&
+    isDuration(typed)
+  const apply = (ms: number) => {
+    setDraft(split(ms))
+    onApply(ms)
+  }
+  const step = (minutes: number) => {
+    const next = (valid ? typed : durationMs) + minutes * 60_000
+    return (
+      <button
+        type="button"
+        className="btn digits min-w-14 text-2xl"
+        aria-label={minutes > 0 ? '增加 1 分鐘' : '減少 1 分鐘'}
+        disabled={!isDuration(next)}
+        onClick={() => apply(next)}
+      >
+        {minutes > 0 ? '+1' : '−1'}
+      </button>
+    )
+  }
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    if (valid) onApply(ms)
+    if (valid) apply(typed)
   }
   return (
     <form onSubmit={submit} className="flex flex-wrap items-center justify-center gap-2">
-      <span className="mr-1">比賽時間</span>
-      {[5, 6, 7, 8, 10].map((m) => (
-        <button
-          key={m}
-          type="button"
-          aria-pressed={durationMs === m * 60_000}
-          className="btn px-3 aria-pressed:border-white aria-pressed:bg-white aria-pressed:text-ink"
-          onClick={() => onApply(m * 60_000)}
-        >
-          {m} 分
-        </button>
-      ))}
-      <span className="flex items-center gap-2">
-        <input
-          className="field w-14 text-center"
-          inputMode="numeric"
-          aria-label="分鐘"
-          value={minutes}
-          onChange={(e) => setMinutes(e.target.value)}
-        />
-        分
-        <input
-          className="field w-14 text-center"
-          inputMode="numeric"
-          aria-label="秒"
-          value={seconds}
-          onChange={(e) => setSeconds(e.target.value)}
-        />
-        秒
-        <button className="btn" disabled={!valid || ms === durationMs}>
-          套用
-        </button>
-      </span>
+      <span className="mr-1 max-sm:w-full max-sm:text-center">比賽時間</span>
+      {step(-1)}
+      <input
+        className="field w-13 px-1 text-center"
+        inputMode="numeric"
+        aria-label="分鐘"
+        value={draft.minutes}
+        onChange={(e) => setDraft({ ...draft, minutes: e.target.value })}
+      />
+      分
+      <input
+        className="field w-13 px-1 text-center"
+        inputMode="numeric"
+        aria-label="秒"
+        value={draft.seconds}
+        onChange={(e) => setDraft({ ...draft, seconds: e.target.value })}
+      />
+      秒
+      {step(1)}
+      <button className="btn" disabled={!valid || typed === durationMs}>
+        套用
+      </button>
       {!valid && (
         <p role="alert" className="w-full text-center text-gold">
           請輸入 0:01 到 99:59 之間的時間
@@ -198,15 +208,29 @@ function SidePanel({ side, onScore }: { side: Side; onScore: (side: Side, kind: 
         <button className={button} onClick={() => onScore(side, 'penalty')}>
           犯規
         </button>
+        <button
+          className="min-h-14 cursor-pointer rounded-md border border-white/40 bg-foul px-3 font-bold text-white hover:brightness-125 disabled:cursor-not-allowed md:col-span-2"
+          disabled={t.disqualified}
+          onClick={() => onScore(side, 'disqualification')}
+        >
+          {t.disqualified ? '已取消資格' : 'DQ 取消資格'}
+        </button>
       </div>
     </section>
   )
 }
 
 function FinishForm({ onDiscard }: { onDiscard: () => void }) {
-  const { store } = useApp()
-  const [outcome, setOutcome] = useState<Outcome | null>(null)
-  const [method, setMethod] = useState<Method | ''>('')
+  const { store, state } = useApp()
+  const [pickedOutcome, setOutcome] = useState<Outcome | null>(null)
+  const [pickedMethod, setMethod] = useState<Method | ''>('')
+  // 裁判已記錄 DQ 時預先帶入結果，仍可更改
+  const { log } = state.match
+  const blueOut = totals(log, 'blue').disqualified
+  const whiteOut = totals(log, 'white').disqualified
+  const suggested: Outcome | null = blueOut && whiteOut ? 'none' : blueOut ? 'white' : whiteOut ? 'blue' : null
+  const outcome = pickedOutcome ?? suggested
+  const method = pickedMethod || (suggested !== null && outcome === suggested ? 'disqualification' : '')
   const decided = outcome === 'blue' || outcome === 'white'
   const ready = outcome !== null && (!decided || method !== '')
   const submit = (e: FormEvent) => {
@@ -290,14 +314,15 @@ export function Referee() {
     close()
   }
 
-  const bar = pending && {
-    score: () => ({
-      text: `${displayName(match, (pending as { side: Side }).side)}：${scoreLabel((pending as { kind: ScoreKind }).kind)}`,
-      action: '確認紀錄',
-    }),
-    reset: () => ({ text: '計時器回到起點？得分會保留。', action: '重設計時器' }),
-    discard: () => ({ text: '清除這場比賽的姓名、得分與歷史？無法復原。', action: '清除並重來' }),
-  }[pending.type]()
+  const describePending = (p: Pending) => {
+    if (p.type === 'reset') return { text: '計時器回到起點？得分會保留。', action: '重設計時器' }
+    if (p.type === 'discard') return { text: '清除這場比賽的姓名、得分與歷史？無法復原。', action: '清除並重來' }
+    const text = `${displayName(match, p.side)}：${scoreLabel(p.kind)}`
+    return p.kind === 'disqualification'
+      ? { text: `${text}，並停止計時`, action: '確認取消資格' }
+      : { text, action: '確認紀錄' }
+  }
+  const bar = pending && describePending(pending)
 
   return (
     <main className={pending ? 'pb-40' : 'pb-8'}>
@@ -341,7 +366,6 @@ export function Referee() {
       {timer.status === 'idle' && (
         <div className="px-4 py-3">
           <DurationForm
-            key={timer.durationMs}
             durationMs={timer.durationMs}
             onApply={(durationMs) => store.dispatch({ type: 'setDuration', durationMs })}
           />

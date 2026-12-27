@@ -9,7 +9,7 @@ const subscribeFullscreen = (cb: () => void) => {
 }
 
 function Row({ match, side }: { match: Match; side: Side }) {
-  const { points, advantages, penalties } = totals(match.log, side)
+  const { points, advantages, penalties, disqualified } = totals(match.log, side)
   const colors = side === 'blue' ? 'bg-gi-blue text-white' : 'bg-gi-white text-ink'
   return (
     <section
@@ -30,10 +30,10 @@ function Row({ match, side }: { match: Match; side: Side }) {
         </div>
       </dl>
       <p
-        aria-label={`${points} 分`}
+        aria-label={disqualified ? '取消資格' : `${points} 分`}
         className="digits min-w-[2ch] text-right text-[min(37svh,22vw)] portrait:text-[min(24svh,42vw)]"
       >
-        {points}
+        {disqualified ? 'DQ' : points}
       </p>
     </section>
   )

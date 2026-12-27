@@ -17,6 +17,7 @@ function SideResult({ record, side }: { record: MatchRecord; side: Side }) {
       <span className="min-w-0 flex-1 font-bold wrap-anywhere">{displayName(record, side)}</span>
       <span className="text-sm text-soft">
         優勢 {t.advantages}　犯規 {t.penalties}
+        {t.disqualified && <strong className="ml-3 text-white">DQ</strong>}
       </span>
       <span className="digits w-12 text-right text-4xl" aria-label={`${t.points} 分`}>
         {t.points}
