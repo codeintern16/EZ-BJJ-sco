@@ -11,6 +11,11 @@
   --color-soft: #b4bac4;
   --color-gi-blue: #1449c9;
   --color-gi-white: #f7f7f5;
+  /* 賽程頁 */
+  --color-court: #0b0c0e;
+  --color-bench: #272c36;
+  --color-bench-line: #454d5c;
+  --color-player: #1f5ae0;
   --color-gold: #ffc933;
   --color-foul: #c81e1e;
   --font-sans: 'Noto Sans TC', 'Noto Sans CJK TC', 'PingFang TC', 'Microsoft JhengHei', system-ui, sans-serif;

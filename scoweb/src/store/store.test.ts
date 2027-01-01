@@ -1,8 +1,12 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { totals } from '../domain/match'
 import { remainingAt } from '../domain/timer'
-import { CURRENT_KEY, RECORDS_KEY } from './storage'
+import { QUICK_KEYS } from './storage'
+
 import { createStore } from './store'
+
+const CURRENT_KEY = QUICK_KEYS.current
+const RECORDS_KEY = QUICK_KEYS.records
 
 let data: Map<string, string>
 let wall: number
@@ -18,6 +22,7 @@ function openPage() {
         if (failing) throw new DOMException('full', 'QuotaExceededError')
         data.set(k, v)
       },
+      removeItem: (k) => void data.delete(k),
     },
     now: () => ({ mono: wall - origin, wall }),
   })

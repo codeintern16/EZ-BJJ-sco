@@ -1,97 +1,136 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useSyncExternalStore, type ReactNode } from 'react'
+import type { Apps, MatchApp } from '../store/apps'
+import { BoutPage } from './Bout'
+import { Bracket } from './Bracket'
 import { Display } from './Display'
-import { useApp, useRoute, type Route } from './hooks'
+import { AppContext, useRoute, type Route } from './hooks'
+import { Guard, Page } from './Page'
 import { Records } from './Records'
 import { Referee } from './Referee'
-import { playBuzzer } from './sound'
+import { boutDisplayTab, boutTab, TREE_TAB } from './tabs'
 
-function Header({ route }: { route: Route }) {
-  const link = 'flex min-h-11 items-center px-2 font-bold text-soft hover:text-white aria-[current=page]:text-white aria-[current=page]:underline underline-offset-8 decoration-2'
+const LINK =
+  'flex min-h-11 items-center px-2 font-bold text-soft hover:text-white aria-[current=page]:text-white aria-[current=page]:underline underline-offset-8 decoration-2'
+
+function NavLink(props: { href: string; current: boolean; children: ReactNode }) {
+  return (
+    <a className={LINK} href={props.href} aria-current={props.current ? 'page' : undefined}>
+      {props.children}
+    </a>
+  )
+}
+
+/** 切到別頁時，提醒臨時計分的時間還在走 */
+function RunningMark({ app }: { app: MatchApp }) {
+  const { match } = useSyncExternalStore(app.store.subscribe, app.store.getState)
+  if (match.timer.status !== 'running') return null
+  return (
+    <span className="ml-1.5 size-2.5 rounded-full bg-gold">
+      <span className="sr-only">（計時中）</span>
+    </span>
+  )
+}
+
+function Header({ page, quick }: { page: Route['page']; quick: MatchApp }) {
   return (
     <header className="flex flex-wrap items-center justify-between gap-x-4 border-b border-line px-3">
-      <nav aria-label="主選單" className="flex">
-        <a className={link} href="#/" aria-current={route === 'referee' ? 'page' : undefined}>
-          裁判
-        </a>
-        <a className={link} href="#/records" aria-current={route === 'records' ? 'page' : undefined}>
-          紀錄
-        </a>
-        <a className={link} href="#/display">
-          觀眾畫面
-        </a>
+      <nav aria-label="主選單" className="flex flex-wrap">
+        <NavLink href="#/" current={page === 'quick'}>
+          臨時計分
+          <RunningMark app={quick} />
+        </NavLink>
+        <NavLink href="#/records" current={page === 'records'}>
+          臨時紀錄
+        </NavLink>
+        <NavLink href="#/bracket" current={page === 'tree'}>
+          賽程
+        </NavLink>
+        {page !== 'tree' && (
+          <NavLink href="#/display" current={false}>
+            觀眾畫面
+          </NavLink>
+        )}
       </nav>
-      <a className={`${link} max-sm:hidden`} href="#/display" target="_blank" rel="noreferrer">
-        在新視窗開啟觀眾畫面
-      </a>
+      {page !== 'tree' && (
+        <a className={`${LINK} max-sm:hidden`} href="#/display" target="_blank" rel="noreferrer">
+          在新視窗開啟觀眾畫面
+        </a>
+      )}
     </header>
   )
 }
 
-export function App() {
-  const { store, control, state } = useApp()
+function TreePage({ tree }: { tree: Apps['tree'] }) {
+  const state = useSyncExternalStore(tree.store.subscribe, tree.store.getState)
+  return (
+    <Guard state={state} control={tree.control} onDismiss={() => tree.store.dismissNotice()} subject="賽程">
+      <Bracket tree={tree} />
+    </Guard>
+  )
+}
+
+/** 分頁標題與名稱：標題方便辨認場次，名稱讓其他分頁能切換過來 */
+function useTabIdentity(route: Route, apps: Apps) {
+  const { rounds } = useSyncExternalStore(apps.tree.store.subscribe, apps.tree.store.getState)
+  let title = '柔術計分板'
+  let name = ''
+  if (route.page === 'tree') {
+    title = '賽程'
+    name = TREE_TAB.tab
+  } else if (route.page === 'bout' || route.page === 'boutDisplay') {
+    const order = rounds.flat().find((b) => b.id === route.boutId)?.order
+    const display = route.page === 'boutDisplay'
+    title = `${order ? `第 ${order} 場` : '場次'}${display ? '（觀眾）' : ''}`
+    name = (display ? boutDisplayTab : boutTab)(route.bracketId, route.boutId).tab
+  }
+  useEffect(() => {
+    document.title = title
+    window.name = name
+  }, [title, name])
+}
+
+export function App({ apps }: { apps: Apps }) {
   const route = useRoute()
-  const { status } = state.match.timer
+  useTabIdentity(route, apps)
 
-  useEffect(() => {
-    if (route !== 'display') control.request()
-  }, [route, control])
-
-  useEffect(() => {
-    const id = setInterval(() => store.tick(), 100)
-    const flush = () => store.flush()
-    const sync = (e: StorageEvent) => store.sync(e.key)
-    window.addEventListener('pagehide', flush)
-    document.addEventListener('visibilitychange', flush)
-    window.addEventListener('storage', sync)
-    return () => {
-      clearInterval(id)
-      window.removeEventListener('pagehide', flush)
-      document.removeEventListener('visibilitychange', flush)
-      window.removeEventListener('storage', sync)
-    }
-  }, [store])
-
-  const previous = useRef(status)
-  useEffect(() => {
-    if (previous.current === 'running' && status === 'ended') playBuzzer()
-    previous.current = status
-  }, [status])
-
-  if (route === 'display') return <Display />
-  if (state.role === 'viewer') return null // 等待取得操作權，通常不到一瞬間
-  if (state.role === 'waiting') {
+  if (route.page === 'bout' || route.page === 'boutDisplay') {
     return (
-      <main className="mx-auto max-w-lg px-6 py-20">
-        <h1 className="text-2xl font-black">另一個分頁正在操作計分板</h1>
-        <p className="mt-3 text-soft">為避免互相覆寫，同時只能有一個分頁操作。接手後，原分頁會停止操作，計時不受影響。</p>
-        <div className="mt-6 flex flex-wrap gap-2">
-          <button className="btn btn-gold" onClick={() => control.takeover()}>
-            由這個分頁接手
-          </button>
-          <a className="btn" href="#/display">
-            只看觀眾畫面
-          </a>
-        </div>
-      </main>
+      <BoutPage apps={apps} bracketId={route.bracketId} boutId={route.boutId} display={route.page === 'boutDisplay'} />
+    )
+  }
+  if (route.page === 'tree') {
+    return (
+      <div className="bg-court md:flex md:h-svh md:flex-col">
+        <Header page="tree" quick={apps.quick} />
+        <TreePage tree={apps.tree} />
+      </div>
     )
   }
   return (
-    <>
-      <Header route={route} />
-      {state.saveError && (
-        <p role="alert" className="bg-foul px-4 py-3 font-bold">
-          無法保存到瀏覽器，重新整理會遺失資料。請匯出 JSON 備份，並檢查瀏覽器的儲存空間或隱私設定。
-        </p>
+    <AppContext value={apps.quick}>
+      {route.page === 'display' ? (
+        <Display
+          back={
+            <a className="btn" href="#/">
+              裁判介面
+            </a>
+          }
+        />
+      ) : (
+        <>
+          <Header page={route.page} quick={apps.quick} />
+          <Page
+            subject="臨時計分"
+            display={
+              <a className="btn" href="#/display">
+                只看觀眾畫面
+              </a>
+            }
+          >
+            {route.page === 'records' ? <Records /> : <Referee />}
+          </Page>
+        </>
       )}
-      {state.notice && (
-        <div role="status" className="flex items-center justify-between gap-4 bg-panel px-4 py-2">
-          <p className="min-w-0 wrap-anywhere">{state.notice}</p>
-          <button className="btn shrink-0" onClick={() => store.dismissNotice()}>
-            知道了
-          </button>
-        </div>
-      )}
-      {route === 'records' ? <Records /> : <Referee />}
-    </>
+    </AppContext>
   )
 }

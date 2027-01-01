@@ -1,14 +1,18 @@
-import type { Store } from './store'
+import type { Role } from './store'
 
-const LOCK_NAME = 'bjj-scoreboard-referee'
+interface Controllable {
+  acquire(takeover: boolean): void
+  wait(): void
+  getState(): { role: Role }
+}
 
 /** 用 Web Locks 確保同一時間只有一個分頁能操作。 */
-export function createControl(store: Store) {
+export function createControl(store: Controllable, lockName: string) {
   let requested = false
 
   const request = (steal: boolean) => {
     navigator.locks
-      .request(LOCK_NAME, { steal }, () => {
+      .request(lockName, { steal }, () => {
         store.acquire(steal)
         return new Promise<never>(() => {}) // 持有到分頁關閉或被接手
       })

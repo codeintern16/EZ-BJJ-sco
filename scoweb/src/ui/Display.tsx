@@ -1,6 +1,7 @@
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { displayName, totals, type Match, type Side } from '../domain/match'
 import { formatClock } from '../domain/timer'
+import { OUTCOMES } from '../store/storage'
 import { useApp, useRemaining } from './hooks'
 
 const subscribeFullscreen = (cb: () => void) => {
@@ -39,9 +40,9 @@ function Row({ match, side }: { match: Match; side: Side }) {
   )
 }
 
-function Clock({ match }: { match: Match }) {
+function Clock({ match, result }: { match: Match; result: string | null }) {
   const remaining = useRemaining(match.timer)
-  const over = remaining <= 0
+  const over = remaining <= 0 && !result
   const { status } = match.timer
   return (
     <div
@@ -51,15 +52,16 @@ function Clock({ match }: { match: Match }) {
         {formatClock(remaining)}
       </p>
       <p role="status" className="text-[min(9svh,8vw)] font-black">
-        {over ? '時間到' : status === 'paused' ? '暫停' : ''}
+        {result ?? (over ? '時間到' : status === 'paused' ? '暫停' : '')}
       </p>
     </div>
   )
 }
 
-export function Display() {
+export function Display({ back }: { back: ReactNode }) {
   const { state } = useApp()
   const { match } = state
+  const result = match.boutId === undefined ? undefined : state.records[0]
   const fullscreen = useSyncExternalStore(subscribeFullscreen, () => document.fullscreenElement !== null)
   const [touched, setTouched] = useState(0)
   const [failed, setFailed] = useState(false)
@@ -91,15 +93,13 @@ export function Display() {
       <h1 className="sr-only">比賽計分</h1>
       <Row match={match} side="blue" />
       <Row match={match} side="white" />
-      <Clock match={match} />
+      <Clock match={match} result={result ? OUTCOMES[result.outcome] : null} />
       {(!fullscreen || touched > 0) && (
         <div
           className={`flex items-center justify-end gap-2 bg-mat p-2 text-sm short:absolute short:right-0 short:bottom-0 ${fullscreen ? 'absolute right-0 bottom-0' : ''}`}
         >
           {failed && <span className="px-3 py-2">無法進入全螢幕，請改用瀏覽器選單</span>}
-          <a className="btn" href="#/">
-            裁判介面
-          </a>
+          {back}
           {document.fullscreenEnabled && (
             <button className="btn" onClick={() => void toggle()}>
               {fullscreen ? '離開全螢幕' : '全螢幕'}

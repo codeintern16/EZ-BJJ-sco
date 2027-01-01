@@ -1,6 +1,9 @@
 import {
   createMatch,
+  DEFAULT_DURATION_MS,
   interruptMatch,
+  MAX_DURATION_MS,
+  MIN_DURATION_MS,
   reduceMatch,
   type Match,
   type MatchAction,
@@ -8,16 +11,18 @@ import {
 } from '../domain/match'
 import { elapsedAt, remainingAt } from '../domain/timer'
 import {
-  CURRENT_KEY,
+  BOUT_DURATION_KEY,
   fromSnapshot,
   parseRecords,
   parseSnapshot,
-  RECORDS_KEY,
+  QUICK_KEYS,
   toSnapshot,
+  TREE_KEY,
   type MatchRecord,
   type Method,
   type Outcome,
   type ReadResult,
+  type StoreKeys,
 } from './storage'
 
 /** 頁面中斷超過這個時間就不自動繼續計時 */
@@ -30,6 +35,8 @@ export type Role = 'viewer' | 'waiting' | 'controller'
 export interface State {
   match: Match
   records: MatchRecord[]
+  /** 賽程場次已放棄，等待重新開始 */
+  abandoned: boolean
   role: Role
   /** 給裁判看的一次性訊息 */
   notice: string | null
@@ -38,13 +45,24 @@ export interface State {
 }
 
 export interface StoreDeps {
-  storage: Pick<Storage, 'getItem' | 'setItem'>
+  storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
   now: () => Now
+  keys?: StoreKeys
+  /** 賽程中的一場。只打一次，結束後保留結果，不會開新比賽 */
+  bout?: { id: string; names: () => Match['names'] }
+}
+
+/** 由結果還原比賽，停在結束當下 */
+function matchFromRecord(record: MatchRecord): Match {
+  const { names, log, durationMs, elapsedMs, boutId } = record
+  const status = elapsedMs >= durationMs ? 'ended' : elapsedMs > 0 ? 'paused' : 'idle'
+  const match: Match = { names, log, timer: { status, durationMs, elapsedMs, anchor: null } }
+  return boutId === undefined ? match : { ...match, boutId }
 }
 
 export type Store = ReturnType<typeof createStore>
 
-export function createStore({ storage, now }: StoreDeps) {
+export function createStore({ storage, now, keys = QUICK_KEYS, bout }: StoreDeps) {
   let lastSave = -Infinity
   const listeners = new Set<() => void>()
 
@@ -64,18 +82,27 @@ export function createStore({ storage, now }: StoreDeps) {
     }
   }
 
-  const loadMatch = (): Match => {
-    const result = parseSnapshot(get(CURRENT_KEY))
-    return result.status === 'ok' ? fromSnapshot(result.value, now()).match : createMatch()
+  const freshMatch = (durationMs?: number): Match => {
+    if (!bout) return createMatch(durationMs)
+    const last = Number(get(BOUT_DURATION_KEY))
+    const valid = Number.isInteger(last) && last >= MIN_DURATION_MS && last <= MAX_DURATION_MS
+    return { ...createMatch(valid ? last : DEFAULT_DURATION_MS), names: bout.names(), boutId: bout.id }
   }
   const loadRecords = (): MatchRecord[] => {
-    const result = parseRecords(get(RECORDS_KEY))
+    const result = parseRecords(get(keys.records))
     return result.status === 'ok' ? result.value : []
+  }
+  const loadMatch = (): Match => {
+    const record = bout && loadRecords()[0]
+    if (record) return matchFromRecord(record)
+    const result = parseSnapshot(get(keys.current))
+    return result.status === 'ok' ? fromSnapshot(result.value, now()).match : freshMatch()
   }
 
   let state: State = {
     match: loadMatch(),
     records: loadRecords(),
+    abandoned: false,
     role: 'viewer',
     notice: null,
     saveError: false,
@@ -87,9 +114,11 @@ export function createStore({ storage, now }: StoreDeps) {
   }
 
   const saveMatch = (match: Match) => {
+    // 賽程場次放棄或結束後，不再留下「進行中」的資料
+    if (bout && (state.abandoned || state.records.length > 0)) return
     const t = now()
     lastSave = t.mono
-    const saveError = !put(CURRENT_KEY, toSnapshot(match, t))
+    const saveError = !put(keys.current, toSnapshot(match, t))
     if (saveError !== state.saveError) set({ saveError })
   }
 
@@ -120,11 +149,12 @@ export function createStore({ storage, now }: StoreDeps) {
     acquire(takeover: boolean) {
       if (isController()) return
       const t = now()
-      const current = parseSnapshot(get(CURRENT_KEY))
-      const records = parseRecords(get(RECORDS_KEY))
-      const notices = [backup(CURRENT_KEY, current), backup(RECORDS_KEY, records)]
-      let match = createMatch()
-      if (current.status === 'ok') {
+      const current = parseSnapshot(get(keys.current))
+      const records = parseRecords(get(keys.records))
+      const notices = [backup(keys.current, current), backup(keys.records, records)]
+      const finished = bout && records.status === 'ok' && records.value[0]
+      let match = finished ? matchFromRecord(finished) : freshMatch()
+      if (!finished && current.status === 'ok') {
         const restored = fromSnapshot(current.value, t)
         match = restored.match
         if (!takeover && restored.gapMs > RESUME_LIMIT_MS) {
@@ -150,6 +180,7 @@ export function createStore({ storage, now }: StoreDeps) {
       if (match === state.match) return
       set({ match })
       saveMatch(match)
+      if (bout && action.type === 'setDuration') put(BOUT_DURATION_KEY, match.timer.durationMs)
     },
 
     /** 定期呼叫：判斷時間到，並每秒保存一次計時 */
@@ -163,7 +194,7 @@ export function createStore({ storage, now }: StoreDeps) {
       if (isController()) saveMatch(state.match)
     },
 
-    /** 先寫入比賽紀錄，成功後才開新比賽；失敗時保留目前比賽。 */
+    /** 先寫入比賽紀錄，成功後才結束；失敗時保留目前比賽。臨時計分接著開新比賽。 */
     finish(outcome: Outcome, method: Method | null): boolean {
       if (!isController()) return false
       const t = now()
@@ -179,11 +210,17 @@ export function createStore({ storage, now }: StoreDeps) {
         outcome,
         method,
         log: final.log,
+        ...(final.boutId === undefined ? {} : { boutId: final.boutId }),
       }
-      const records = [record, ...state.records]
-      if (!put(RECORDS_KEY, records)) {
+      const records = bout ? [record] : [record, ...state.records]
+      if (!put(keys.records, records)) {
         set({ saveError: true })
         return false
+      }
+      if (bout) {
+        set({ match: matchFromRecord(record), records, notice: null })
+        storage.removeItem(keys.current)
+        return true
       }
       const next = createMatch(final.timer.durationMs)
       set({ match: next, records, notice: '比賽已儲存。' })
@@ -192,24 +229,49 @@ export function createStore({ storage, now }: StoreDeps) {
     },
     discard() {
       if (!isController()) return
-      const next = createMatch(state.match.timer.durationMs)
-      set({ match: next, notice: null })
-      saveMatch(next)
+      const next = freshMatch(state.match.timer.durationMs)
+      set({ match: next, notice: null, abandoned: bout !== undefined })
+      if (bout) storage.removeItem(keys.current)
+      else saveMatch(next)
     },
     deleteRecord(id: string) {
       if (!isController()) return
       const records = state.records.filter((r) => r.id !== id)
-      if (put(RECORDS_KEY, records)) set({ records })
+      if (put(keys.records, records)) set({ records })
       else set({ saveError: true })
     },
+
+    /** 放棄後重新開始同一場 */
+    restart() {
+      if (!isController() || !state.abandoned) return
+      const match = freshMatch()
+      set({ match, abandoned: false })
+      saveMatch(match)
+    },
+    /** 撤回賽程場次的結果，並把比分與計時還原到計分板。 */
+    reopen(): boolean {
+      const record = bout && state.records[0]
+      if (!isController() || !record) return false
+      const match = matchFromRecord(record)
+      // 先存計分板再刪結果；兩者同時存在時以結果為準，中途失敗也不會遺失
+      if (!put(keys.current, toSnapshot(match, now()))) {
+        set({ saveError: true })
+        return false
+      }
+      storage.removeItem(keys.records)
+      set({ match, records: [], notice: null })
+      return true
+    },
+
     dismissNotice() {
       set({ notice: null })
     },
 
     /** 其他分頁寫入時同步 */
     sync(key: string | null) {
-      if (key === null || key === CURRENT_KEY) set({ match: loadMatch() })
-      if (key === null || key === RECORDS_KEY) set({ records: loadRecords() })
+      const own = key === null || key === keys.current || key === keys.records
+      // 場次尚未開始時，名字會跟著比賽樹變動
+      if (own || (bout && key === TREE_KEY && !isController())) set({ match: loadMatch(), records: loadRecords() })
     },
   }
 }

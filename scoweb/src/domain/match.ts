@@ -48,6 +48,8 @@ export interface Match {
   names: Record<Side, string>
   timer: Timer
   log: LogEntry[]
+  /** 賽程中的場次代號；臨時計分沒有 */
+  boutId?: string
 }
 
 export const DEFAULT_DURATION_MS = 5 * 60_000

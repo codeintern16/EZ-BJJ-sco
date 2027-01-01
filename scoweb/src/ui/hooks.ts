@@ -1,10 +1,10 @@
-import { createContext, useContext, useEffect, useState, useSyncExternalStore } from 'react'
+import { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { remainingAt, type Timer } from '../domain/timer'
-import type { Control } from '../store/control'
-import type { Store } from '../store/store'
+import type { MatchApp } from '../store/apps'
 
-export const AppContext = createContext<{ store: Store; control: Control } | null>(null)
+export const AppContext = createContext<MatchApp | null>(null)
 
+/** 目前這個計分板：臨時計分或賽程中的某一場 */
 export function useApp() {
   const app = useContext(AppContext)
   if (!app) throw new Error('AppContext 未提供')
@@ -30,10 +30,21 @@ const subscribeHash = (cb: () => void) => {
   window.addEventListener('hashchange', cb)
   return () => window.removeEventListener('hashchange', cb)
 }
-export type Route = 'referee' | 'display' | 'records'
+export type Route =
+  | { page: 'quick' | 'display' | 'records' | 'tree' }
+  | { page: 'bout' | 'boutDisplay'; bracketId: string; boutId: string }
+
+const PAGES: Record<string, Route> = {
+  '#/display': { page: 'display' },
+  '#/records': { page: 'records' },
+  '#/bracket': { page: 'tree' },
+}
+
 export function useRoute(): Route {
   const hash = useSyncExternalStore(subscribeHash, () => window.location.hash)
-  if (hash === '#/display') return 'display'
-  if (hash === '#/records') return 'records'
-  return 'referee'
+  return useMemo(() => {
+    const [, bracketId, kind, boutId] = /^#\/bracket\/(\w+)\/(bout|display)\/(\d+-\d+)$/.exec(hash) ?? []
+    if (bracketId && boutId) return { page: kind === 'bout' ? 'bout' : 'boutDisplay', bracketId, boutId }
+    return PAGES[hash] ?? { page: 'quick' }
+  }, [hash])
 }

@@ -1,14 +1,16 @@
+import type { Bracket } from '../domain/bracket'
 import { displayName, totals, type Match, type Side } from '../domain/match'
 import { elapsedAt } from '../domain/timer'
 import type { MatchRecord } from './storage'
 
 type Exportable = Omit<MatchRecord, 'id' | 'finishedAt' | 'outcome' | 'method'> & Partial<MatchRecord>
 
-export function buildExport(matches: readonly Exportable[], exportedAt: Date) {
+export function buildExport(matches: readonly Exportable[], exportedAt: Date, bracket?: Bracket) {
   return {
     format: 'bjj-scoreboard',
     version: 1,
     exportedAt: exportedAt.toISOString(),
+    ...(bracket && { bracket }),
     matches: matches.map((m) => ({
       ...m,
       finished: m.finishedAt !== undefined,
@@ -26,20 +28,20 @@ export function currentAsExportable(match: Match, mono: number): Exportable {
   }
 }
 
-export function exportFilename(names: Record<Side, string> | null, date: Date): string {
+export function exportFilename(names: Record<Side, string> | null, date: Date, fallback = '全部紀錄'): string {
   const p = (n: number) => String(n).padStart(2, '0')
   const stamp = `${date.getFullYear()}${p(date.getMonth() + 1)}${p(date.getDate())}-${p(date.getHours())}${p(date.getMinutes())}`
-  const who = names ? `${displayName({ names }, 'blue')}-vs-${displayName({ names }, 'white')}` : '全部紀錄'
+  const who = names ? `${displayName({ names }, 'blue')}-vs-${displayName({ names }, 'white')}` : fallback
   return `bjj-${stamp}-${who.replace(/[\\/:*?"<>|\s]+/g, '_')}.json`
 }
 
-export function downloadJson(matches: readonly Exportable[], names: Record<Side, string> | null) {
+export function downloadJson(matches: readonly Exportable[], names: Record<Side, string> | null, bracket?: Bracket) {
   const now = new Date()
-  const blob = new Blob([JSON.stringify(buildExport(matches, now), null, 2)], { type: 'application/json' })
+  const blob = new Blob([JSON.stringify(buildExport(matches, now, bracket), null, 2)], { type: 'application/json' })
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
-  a.download = exportFilename(names, now)
+  a.download = exportFilename(names, now, bracket ? '賽程' : '全部紀錄')
   a.click()
   setTimeout(() => URL.revokeObjectURL(url), 10_000)
 }

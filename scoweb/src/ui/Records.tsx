@@ -26,11 +26,9 @@ function SideResult({ record, side }: { record: MatchRecord; side: Side }) {
   )
 }
 
-function RecordItem({ record }: { record: MatchRecord }) {
-  const { store } = useApp()
-  const [deleting, setDeleting] = useState(false)
+export function RecordSummary({ record }: { record: MatchRecord }) {
   return (
-    <li className="border-b border-line py-5">
+    <>
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <h2 className="text-lg font-bold">
           {OUTCOMES[record.outcome]}
@@ -53,10 +51,20 @@ function RecordItem({ record }: { record: MatchRecord }) {
         <summary className="min-h-11 cursor-pointer content-center">操作歷史（{record.log.length} 筆）</summary>
         <LogList log={record.log} />
       </details>
+      <button className="btn mt-2" onClick={() => downloadJson([record], record.names)}>
+        匯出 JSON
+      </button>
+    </>
+  )
+}
+
+function RecordItem({ record }: { record: MatchRecord }) {
+  const { store } = useApp()
+  const [deleting, setDeleting] = useState(false)
+  return (
+    <li className="border-b border-line py-5">
+      <RecordSummary record={record} />
       <div className="mt-2 flex flex-wrap items-center gap-2">
-        <button className="btn" onClick={() => downloadJson([record], record.names)}>
-          匯出 JSON
-        </button>
         {deleting ? (
           <>
             <button className="btn border-foul bg-foul" onClick={() => store.deleteRecord(record.id)}>
@@ -81,13 +89,13 @@ export function Records() {
   return (
     <main className="mx-auto max-w-3xl px-4 py-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-black">比賽紀錄</h1>
+        <h1 className="text-2xl font-black">臨時計分紀錄</h1>
         <button className="btn" disabled={records.length === 0} onClick={() => downloadJson(records, null)}>
           匯出全部 JSON
         </button>
       </div>
       {records.length === 0 ? (
-        <p className="mt-8 text-soft">還沒有紀錄。在裁判介面結束並儲存比賽後，會出現在這裡。</p>
+        <p className="mt-8 text-soft">還沒有紀錄。在臨時計分結束並儲存比賽後，會出現在這裡。</p>
       ) : (
         <ul>
           {records.map((r) => (

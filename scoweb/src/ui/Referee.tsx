@@ -173,12 +173,16 @@ function SidePanel({ side, onScore }: { side: Side; onScore: (side: Side, kind: 
       aria-label={SIDE_LABEL[side]}
       className={`min-w-0 p-3 sm:p-5 ${blue ? 'bg-gi-blue text-white' : 'bg-gi-white text-ink'}`}
     >
-      <NameInput
-        key={match.names[side]}
-        side={side}
-        name={match.names[side]}
-        onCommit={(name) => store.dispatch({ type: 'rename', side, name })}
-      />
+      {match.boutId ? (
+        <h2 className="min-h-11 content-center text-lg font-bold wrap-anywhere">{match.names[side]}</h2>
+      ) : (
+        <NameInput
+          key={match.names[side]}
+          side={side}
+          name={match.names[side]}
+          onCommit={(name) => store.dispatch({ type: 'rename', side, name })}
+        />
+      )}
       <div className="my-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
         <p className="digits text-8xl sm:text-9xl" aria-label={`${SIDE_LABEL[side]} ${t.points} 分`}>
           {t.points}
@@ -225,10 +229,12 @@ function FinishForm({ onDiscard }: { onDiscard: () => void }) {
   const [pickedOutcome, setOutcome] = useState<Outcome | null>(null)
   const [pickedMethod, setMethod] = useState<Method | ''>('')
   // 裁判已記錄 DQ 時預先帶入結果，仍可更改
-  const { log } = state.match
+  const { log, boutId } = state.match
+  // 賽程必須有勝方才能晉級
+  const outcomes = (Object.keys(OUTCOMES) as Outcome[]).filter((o) => !boutId || o === 'blue' || o === 'white')
   const blueOut = totals(log, 'blue').disqualified
   const whiteOut = totals(log, 'white').disqualified
-  const suggested: Outcome | null = blueOut && whiteOut ? 'none' : blueOut ? 'white' : whiteOut ? 'blue' : null
+  const suggested: Outcome | null = blueOut && whiteOut ? (boutId ? null : 'none') : blueOut ? 'white' : whiteOut ? 'blue' : null
   const outcome = pickedOutcome ?? suggested
   const method = pickedMethod || (suggested !== null && outcome === suggested ? 'disqualification' : '')
   const decided = outcome === 'blue' || outcome === 'white'
@@ -245,11 +251,13 @@ function FinishForm({ onDiscard }: { onDiscard: () => void }) {
   return (
     <form onSubmit={submit}>
       <h2 className="text-xl font-black">結束比賽</h2>
-      <p className="mt-1 text-soft">結果由裁判選擇。儲存後會停止計時並開始新的一場。</p>
+      <p className="mt-1 text-soft">
+        {boutId ? '勝方由裁判選擇。儲存後會停止計時，勝者自動晉級。' : '結果由裁判選擇。儲存後會停止計時並開始新的一場。'}
+      </p>
       <fieldset className="mt-4">
         <legend className="mb-2 font-bold">結果</legend>
         <div className="flex flex-wrap gap-2">
-          {(Object.keys(OUTCOMES) as Outcome[]).map((o) => (
+          {outcomes.map((o) => (
             <label
               key={o}
               className="btn has-checked:border-white has-checked:bg-white has-checked:text-ink has-focus-visible:outline-3 has-focus-visible:outline-gold"
@@ -281,10 +289,10 @@ function FinishForm({ onDiscard }: { onDiscard: () => void }) {
       )}
       <div className="mt-5 flex flex-wrap gap-2">
         <button className="btn btn-gold" disabled={!ready}>
-          儲存並開始新比賽
+          {boutId ? '儲存結果' : '儲存並開始新比賽'}
         </button>
         <button type="button" className="btn" onClick={onDiscard}>
-          不儲存，直接重來
+          {boutId ? '放棄這場' : '不儲存，直接重來'}
         </button>
       </div>
     </form>
@@ -316,6 +324,9 @@ export function Referee() {
 
   const describePending = (p: Pending) => {
     if (p.type === 'reset') return { text: '計時器回到起點？得分會保留。', action: '重設計時器' }
+    if (p.type === 'discard' && match.boutId) {
+      return { text: '放棄這場的得分與歷史？這一場會回到未開始。', action: '放棄這場' }
+    }
     if (p.type === 'discard') return { text: '清除這場比賽的姓名、得分與歷史？無法復原。', action: '清除並重來' }
     const text = `${displayName(match, p.side)}：${scoreLabel(p.kind)}`
     return p.kind === 'disqualification'
